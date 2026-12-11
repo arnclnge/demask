@@ -17,7 +17,7 @@ xmax <- bbox[[3]]
 ymin <- bbox[[2]]
 ymax<- bbox[[4]]
 date_start <- "2015-01-01"
-date_end <- "2025-12-01"
+date_end <- "2024-12-01"
 if(!file.exists(here("data","environmental_data","temp_sal_bottomt.nc"))){
 cm <- import("copernicusmarine")
 start <- as.POSIXct(date_start, format = "%Y-%m-%d")%>%
@@ -98,22 +98,13 @@ if(!file.exists(here("data","environmental_data","bathy.tif"))){
   bathy <- resample(bathy,tempsal[[1]])
 }
 
-#Calculating the layer salinity at the bottom
-#Will need to check if this is correct and how to do it seasonally
-if(!file.exists(here("data","environmental_data","sal_bottom_cmems.nc"))){
-print("Use the CMEMS bathymetry snooper data application to create this layer")
-} else {
-  bottom_sal <- terra::rast(here("data","environmental_data","sal_bottom_cmems.nc"))
-}
-
 if(!file.exists(here("data","environmental_data","q1_so.nc"))){
-nlyr(tempsal) #396 layers for 3 variables so 132 months. 11 years.
-#only keep quarter 1 and two, so we give the months 1,1,1,3,3,3,2,2,2,3,3,3 and discard 3 later
-splitlist <- rep(c(1,1,1,0,0,0,2,2,2,0,0,0),times = nlyr(tempsal)/3/12)
-splitlist_all <- rep(splitlist, times = 3)
-all_q1q3 <- split(tempsal, splitlist_all)
-all_q1 <- all_q1q3[[1]]
-all_q3 <- all_q1q3[[3]]
+# Extract months from the temporal metadata
+months <- lubridate::month(terra::time(tempsal))
+# Select Q1 (January–March)
+all_q1 <- tempsal[[which(months %in% 1:2)]]
+# Select Q3 (July–September)
+all_q3 <- tempsal[[which(months %in% 7:9)]]
 split_variables <- c(rep(1,nlyr(all_q1)/3),rep(2,nlyr(all_q1)/3),rep(3,nlyr(all_q1)/3))
 q1_so <- split(all_q1,split_variables)[[1]]%>%
   terra::mean()
@@ -194,3 +185,93 @@ if(!file.exists(here("data","environmental_data","habitats_rast.tiff"))){
 } else {
   habitats_rast <- terra::rast(here("data","environmental_data","habitats_rast.tiff"))
 }
+
+
+# Bottom salinity ---------------------------------------------------------
+
+bottom_sal_path <- here(
+  "data", "environmental_data", "sal_bottom_cmems_2.nc"
+)
+
+if (!file.exists(bottom_sal_path)) {
+  
+  cm <- reticulate::import("copernicusmarine")
+  
+  # Pass R parameters to Python
+  py$xmin <- xmin
+  py$xmax <- xmax
+  py$ymin <- ymin
+  py$ymax <- ymax
+  py$date_start <- date_start
+  py$date_end <- date_end
+  py$output_path <- bottom_sal_path
+  
+  reticulate::py_run_string("
+import copernicusmarine
+import xarray as xr
+
+# Access monthly salinity at all available depths
+ds = copernicusmarine.open_dataset(
+    dataset_id='cmems_mod_glo_phy_my_0.083deg_P1M-m',
+    variables=['so'],
+    minimum_longitude=xmin,
+    maximum_longitude=xmax,
+    minimum_latitude=ymin,
+    maximum_latitude=ymax,
+    start_datetime=date_start,
+    end_datetime=date_end
+)
+
+# Extract salinity
+so = ds['so'].sortby('depth')
+
+# Reverse the depth dimension (deepest to shallowest)
+so_reversed = so.isel(depth=slice(None, None, -1))
+
+# Fill missing values using shallower valid values
+so_filled = so_reversed.bfill(dim='depth')
+
+# Extract the deepest valid salinity value
+bottom_sal = so_filled.isel(depth=0, drop=True)
+
+# Define variable name and metadata
+bottom_sal = bottom_sal.rename('bottom_sal')
+
+bottom_sal.attrs = so.attrs.copy()
+bottom_sal.attrs['long_name'] = 'Sea floor salinity'
+bottom_sal.attrs['processing_method'] = (
+    'Deepest non-missing salinity value in each model water column'
+)
+
+# Save monthly bottom salinity to NetCDF
+bottom_sal.to_netcdf(output_path)
+")
+
+}
+
+library(terra)
+library(lubridate)
+
+## CALCULATE MEAN BOTTOM SALINITY
+
+# Load monthly bottom salinity
+bottom_sal <- rast(bottom_sal_path)
+
+# Extract month from each raster layer
+months <- month(time(bottom_sal))
+
+# Q1: January-March across all years
+q1_bottomS <- mean(
+  bottom_sal[[which(months %in% c(1, 2, 3))]],
+  na.rm = TRUE
+)
+
+# Q3: July-September across all years
+q3_bottomS <- mean(
+  bottom_sal[[which(months %in% c(7, 8, 9))]],
+  na.rm = TRUE
+)
+
+# Rename layers
+names(q1_bottomS) <- "q1_bottomS"
+names(q3_bottomS) <- "q3_bottomS"

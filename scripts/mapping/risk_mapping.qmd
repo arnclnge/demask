@@ -52,48 +52,16 @@ plot(noise_aligned)
 
 ```
 
-Reproject and reorient the noise maps.
+Function to reproject and reorient the noise maps.
 
 ```{r}
 
-# Copy original raster
-noise_fixed <- noise_r
+correct_noise <- function(noise_r, tiff_r) { r <- t(noise_r); ext(r) <- ext(-5.225, 13.225, 50.8875, 62.1125); crs(r) <- "OGC:CRS84"; project(flip(r, direction = "vertical"), tiff_r, method = "bilinear") }
 
-# Swap x and y coordinates by transposing the raster
-noise_fixed <- t(noise_fixed)
+noise_aligned <- correct_noise(noise_r, tiff_r)
 
-# Assign correct geographical extent
-ext(noise_fixed) <- ext(
-  -5.225, 13.225,
-  50.8875, 62.1125)
+plot(noise_aligned[[2]], col = hcl.colors(100, "YlOrRd"))
 
-# Set coordinate system
-crs(noise_fixed) <- "OGC:CRS84"
-
-# Plot corrected raster
-plot(noise_fixed[[2]])
-
-# Flip the corrected noise raster vertically
-noise_corrected <- flip(noise_fixed, direction = "vertical")
-
-# Check orientation
-plot(
-  noise_corrected[[2]],
-  col = hcl.colors(100, "YlOrRd"),
-  main = "Noise raster - corrected orientation"
-)
-
-#Reproject to match TIFF
-noise_aligned <- project(
-  noise_corrected,
-  tiff_r,
-  method = "bilinear"
-)
-
-plot(
-  noise_aligned[[2]],
-  col = hcl.colors(100, "YlOrRd")
-)
 ```
 
 Overlay noise and species core area maps.
@@ -292,8 +260,7 @@ layout(1)
 
 # Colours
 risk_palette <- c(
-  "#D9D9D9",
-  as.vector(t(risk_colors)))
+  "#D9D9D9", as.vector(t(risk_colors)))
 
 # Map extent
 map_extent <- extend(ext(tiff_r), 150000)
@@ -311,30 +278,24 @@ plot(
   axes = TRUE)
 
 # 2. Add combined risk raster
-plot(
-  combined_risk,
+plot(combined_risk,
   add = TRUE,
   col = risk_palette,
   breaks = seq(-0.5, 30.5, by = 1),
   maxcell = ncell(combined_risk),
-  legend = FALSE
-)
+  legend = FALSE)
 
 # 3. Add country borders
-plot(
-  countries_northsea,
+plot(countries_northsea,
   add = TRUE,
   col = NA,
   border = "#333333",
-  lwd = 0.6
-)
+  lwd = 0.6)
 
 # 4. Add title
-title(
-  main = "",
+title(main = "",
   cex.main = 1.1,
-  line = 2
-)
+  line = 2)
 
 # 5. Get map coordinates
 usr <- par("usr")
@@ -355,8 +316,7 @@ gradient_colors <- colorRampPalette(c(
   "#A8F044",
   "#F1EF50",
   "#F3A45A",
-  "#F34E50"
-))(100)
+  "#F34E50"))(100)
 
 # 8. Draw colour bar
 y_breaks <- seq(y_bottom, y_top, length.out = 101)
@@ -368,16 +328,13 @@ for (i in 1:100) {
     x_right,
     y_breaks[i + 1],
     col = gradient_colors[i],
-    border = NA
-  )
-}
+    border = NA)}
 
 # Colour bar outline
 rect(
   x_left, y_bottom,
   x_right, y_top,
-  border = "black"
-)
+  border = "black")
 
 # Legend title
 text(
@@ -386,8 +343,7 @@ text(
   "Risk level",
   adj = 0,
   font = 2,
-  cex = 0.9
-)
+  cex = 0.9)
 
 # Labels
 text(
@@ -395,19 +351,16 @@ text(
   y_top,
   "High risk",
   adj = 0,
-  cex = 0.8
-)
+  cex = 0.8)
 
 text(
   x_right + 0.02 * xrange,
   y_bottom,
   "Low risk",
   adj = 0,
-  cex = 0.8
-)
+  cex = 0.8)
 
-# GREY LEGEND: NO SPECIES CORE AREA
-# ---------------------------------
+# GREY LEGEND: NO SPECIES CORE AREAr
 
 # Position grey box below the colour bar
 grey_bottom <- y_bottom - 0.12 * yrange
@@ -420,8 +373,7 @@ rect(
   xright = x_right,
   ytop = grey_top,
   col = "#D9D9D9",
-  border = "black"
-)
+  border = "black")
 
 # Add label
 text(
@@ -431,4 +383,497 @@ text(
   adj = c(0, 0.5),
   cex = 0.65,
   xpd = NA)
+```
+
+## Dominance
+
+```{r}
+
+# choose dominance value 
+dom = 25
+
+# Plot SoundDominance_110dB_Decade1
+plot(noise_aligned[[109]], col = hcl.colors(100, "YlOrRd"))
+
+plot(noise_aligned[[109]],
+  col = c("white", colorRampPalette(c("blue", "red"))(100)),
+  breaks = c(-Inf, 0, seq(0, global(noise_aligned[[109]], "max", na.rm = TRUE)[1, 1], length.out = 101)[-1]))
+
+# Only retain overlapping noise_r and tiff_r
+# Identify overlapping cells (excluding NA and zero noise)
+overlap <- !is.na(tiff_r) & !is.na(noise_aligned[[109]])
+
+# Retain only overlapping cells in both rasters
+tiff_overlap <- ifel(overlap, tiff_r, NA)
+noise_overlap <- ifel(overlap, noise_aligned[[109]], NA)
+par(mfrow = c(1, 2))
+plot(tiff_overlap, main = "Species core areas")
+plot(noise_overlap, main = "Noise", col = hcl.colors(100, "YlOrRd"))
+
+# Only retain cells in tiff_r where sound dominance is greater than 110 dB 50% of the time
+tiff_masked <- ifel(noise_aligned[[109]] >= dom, tiff_r, NA)
+plot(tiff_r)
+plot(tiff_masked)
+
+#Calculate percentage of grid cells with dominance > n50 per species core area category
+# Extract raster values, decimals are rounded down to the nearest integer
+df <- data.frame(
+  category = floor(values(tiff_r)[, 1]),
+  noise = values(noise_aligned[[109]])[, 1])
+
+# Calculate percentage per category
+library(dplyr)
+
+results <- df %>%
+  filter(category %in% 0:6, !is.na(noise)) %>%
+  group_by(category) %>%
+  summarise(
+    total_cells = n(),
+    affected_cells = sum(noise >= dom),
+    percentage = 100 * affected_cells / total_cells)
+
+# Calculate overall percentage
+total <- results %>%
+  summarise(
+    category = "Total",
+    total_cells = sum(total_cells),
+    affected_cells = sum(affected_cells),
+    percentage = 100 * affected_cells / total_cells)
+
+# Combine and display results
+results <- bind_rows(
+  mutate(results, category = as.character(category)),
+  total)
+
+print(results)
+
+#overlay noise > 50 with species core areas
+# Plot noise > 50 in red
+plot(ifel(noise_aligned[[109]] > dom, 1, NA),
+     col = "red",
+     legend = FALSE,
+     main = "Noise and species core areas")
+
+# Overlay species core area categories
+tiff_masked <- ifel(noise_aligned[[109]] >= dom, tiff_r, NA)
+
+plot(tiff_masked,
+     col = hcl.colors(100, "Blues", rev = TRUE),
+     add = TRUE,
+     alpha = 0.6)
+```
+
+Check overlap of noise dominance over the species core raster
+
+```{r}
+# Create the sound dominance overlay
+tiff_mask <- ifel(noise_overlap > dom, 1, NA)
+
+# Extract species core area classes
+classes <- sort(unique(values(tiff_cropped)))
+classes <- classes[!is.na(classes)]
+
+# Define colours
+species_col <- hcl.colors(length(classes), "Viridis")
+overlay_col <- adjustcolor("red", alpha.f = 0.4)
+
+# Reserve space on the right for the combined legend
+par(mar = c(4, 4, 3, 10))
+
+# Plot species core areas
+plot(tiff_cropped,
+     col = species_col,
+     type = "classes",
+     legend = FALSE)
+
+# Add noise dominance overlay
+plot(tiff_mask,
+     col = overlay_col,
+     legend = FALSE,
+     add = TRUE)
+
+# Combined legend outside the map, on the right
+legend("topright",
+       inset = c(-0.45, 0),
+       xpd = NA,
+       title = "Species core area classification",
+       legend = c(classes, "Noise dominance > 25%"),
+       fill = c(species_col, overlay_col),
+       border = NA,
+       bty = "n",
+       cex = 0.9)
+```
+
+## Graphs
+
+Noise dominance vs. Percentage of affected cells
+
+Exceedance curve: noise \>= threshold. Communicates the extent of noise exposure.
+
+```{r}
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+# Define noise thresholds (noise is expressed in %)
+thresholds <- seq(0, 100, by = 1)
+
+results <- df %>%
+  filter(category %in% 0:6, !is.na(noise)) %>%
+  expand_grid(threshold = thresholds) %>% #preserve every raster cell
+  group_by(category, threshold) %>%
+  summarise(
+    total_cells = n(),
+    affected_cells = sum(noise >= threshold & noise > 0),
+    percentage = 100 * affected_cells / total_cells,
+    .groups = "drop")
+
+results_all <- results %>%
+  group_by(threshold) %>%
+  summarise(
+    total_cells = sum(total_cells),
+    affected_cells = sum(affected_cells),
+    percentage = 100 * affected_cells / total_cells,
+    .groups = "drop")
+
+# Dominance at 110 dB vs % of species core areas affected
+smooth_curve <- function(data, spar = 0.8) {
+  
+  data <- arrange(data, threshold)
+  
+  # Fit smoothing spline
+  fit <- smooth.spline(
+    x = data$threshold,
+    y = data$percentage,
+    spar = spar
+  )
+  
+  # Predict at finer intervals
+  x_new <- seq(min(data$threshold),
+               max(data$threshold),
+               length.out = 1001)
+  
+  y_new <- predict(fit, x_new)$y
+  
+  # Preserve original endpoints without shifting the entire curve
+  y_new[1] <- first(data$percentage)
+  y_new[length(y_new)] <- last(data$percentage)
+  
+  # Preserve endpoint bounds
+  y_new <- pmin(first(data$percentage), y_new)
+  y_new <- pmax(last(data$percentage), y_new)
+  
+  # Preserve monotonically decreasing trend
+  y_new <- cummin(y_new)
+  
+  tibble(
+    threshold = x_new,
+    percentage = y_new
+  )
+}
+
+results_smooth <- results %>%
+  group_by(category) %>%
+  group_modify(~ smooth_curve(.x, spar = 0.3)) %>%
+  ungroup()
+
+results_all_smooth <- smooth_curve(results_all, spar = 0.3)
+
+ggplot(results_smooth, aes(x = threshold, y = percentage)) +
+  geom_line(
+    aes(colour = factor(category)),
+    linewidth = 1
+  ) +
+  geom_line(
+    data = results_all_smooth,
+    aes(linetype = "All species core areas"),
+    colour = "red",
+    linewidth = 1
+  ) +
+  geom_hline(
+    aes(yintercept = 20, linetype = "20%"),
+    colour = "grey50",
+    linewidth = 0.8
+  ) +
+  geom_vline(
+    aes(xintercept = 20, linetype = "20%"),
+    colour = "grey50",
+    linewidth = 0.8,
+    show.legend = FALSE
+  ) +
+  scale_colour_viridis_d() +
+  scale_linetype_manual(
+    values = c(
+      "All species core areas" = "dashed",
+      "20%" = "dotted"
+    ),
+    breaks = c("All species core areas", "20%")
+  ) +
+  guides(
+    linetype = guide_legend(
+      override.aes = list(colour = c("red", "grey50"))
+    )
+  ) +
+  labs(
+    x = "Noise dominance threshold at 110 dB (%)",
+    y = "Exposed cells (%)",
+    colour = "Species core area\nclassification",
+    linetype = NULL
+  ) +
+  scale_x_continuous(breaks = seq(0, 100, 20)) +
+  scale_y_continuous(breaks = seq(0, 100, 20)) +
+  coord_cartesian(xlim = c(0, 100), ylim = c(0, 100)) +
+  theme_minimal()
+
+# How much of the spawning area is affected at 20% dominance?
+
+results %>%
+  filter(category == 6, threshold == 20) %>%
+  summarise(
+    statement = sprintf(
+      "At 20%% noise dominance at 110 dB, %.1f%% of category 6 is affected.",
+      percentage
+    )
+  ) %>%
+  pull(statement)
+
+results_all %>%
+  filter(threshold == 20) %>%
+  select(total_cells, affected_cells, percentage)
+```
+
+Cumulative distribution curves: spatial protection \<=\
+Communicates the proportion of habitat remaining at or below a temporal noise dominance threshold.
+
+```{r}
+
+# Define noise dominance thresholds
+thresholds <- seq(0, 100, by = 1)
+
+# Calculate cumulative distribution per classification
+results <- df %>%
+  filter(category %in% 0:6, !is.na(noise)) %>%
+  expand_grid(threshold = thresholds) %>%
+  group_by(category, threshold) %>%
+  summarise(
+    total_cells = n(),
+    affected_cells = sum(noise <= threshold),
+    percentage = 100 * affected_cells / total_cells,
+    .groups = "drop"
+  )
+
+# Calculate overall cumulative distribution
+results_all <- results %>%
+  group_by(threshold) %>%
+  summarise(
+    total_cells = sum(total_cells),
+    affected_cells = sum(affected_cells),
+    percentage = 100 * affected_cells / total_cells,
+    .groups = "drop"
+  )
+
+# Smoothing function for increasing cumulative curves
+smooth_curve <- function(data, spar = 0.3) {
+  
+  data <- arrange(data, threshold)
+  
+  # Fit smoothing spline
+  fit <- smooth.spline(
+    x = data$threshold,
+    y = data$percentage,
+    spar = spar
+  )
+  
+  # Predict at finer intervals
+  x_new <- seq(
+    min(data$threshold),
+    max(data$threshold),
+    length.out = 1001
+  )
+  
+  y_new <- predict(fit, x_new)$y
+  
+  # Preserve original endpoints
+  y_new[1] <- first(data$percentage)
+  y_new[length(y_new)] <- last(data$percentage)
+  
+  # Preserve endpoint bounds for increasing curves
+  y_new <- pmax(first(data$percentage), y_new)
+  y_new <- pmin(last(data$percentage), y_new)
+  
+  # Preserve monotonically increasing trend
+  y_new <- cummax(y_new)
+  
+  tibble(
+    threshold = x_new,
+    percentage = y_new
+  )
+}
+
+# Smooth individual classifications
+results_smooth <- results %>%
+  group_by(category) %>%
+  group_modify(~ smooth_curve(.x, spar = 0.3)) %>%
+  ungroup()
+
+# Smooth overall cumulative curve
+results_all_smooth <- smooth_curve(results_all, spar = 0.3)
+
+# Plot cumulative distribution
+ggplot(results_smooth, aes(x = threshold, y = percentage)) +
+  geom_line(
+    aes(colour = factor(category)),
+    linewidth = 1
+  ) +
+  geom_line(
+    data = results_all_smooth,
+    aes(linetype = "All species core areas"),
+    colour = "red",
+    linewidth = 1
+  ) +
+  geom_hline(
+    aes(yintercept = 20, linetype = "20%"),
+    colour = "grey50",
+    linewidth = 0.8
+  ) +
+  geom_vline(
+    aes(xintercept = 20, linetype = "20%"),
+    colour = "grey50",
+    linewidth = 0.8,
+    show.legend = FALSE
+  ) +
+  scale_colour_viridis_d() +
+  scale_linetype_manual(
+    values = c(
+      "All species core areas" = "dashed",
+      "20%" = "dotted"
+    ),
+    breaks = c("All species core areas", "20%")
+  ) +
+  guides(
+    linetype = guide_legend(
+      override.aes = list(colour = c("red", "grey50"))
+    )
+  ) +
+  labs(
+    x = "Noise dominance threshold at 110 dB (%)",
+    y = "Cells at or below the dominance threshold (%)",
+    colour = "Species core area\nclassification",
+    linetype = NULL
+  ) +
+  scale_x_continuous(breaks = seq(0, 100, 20)) +
+  scale_y_continuous(breaks = seq(0, 100, 20)) +
+  coord_cartesian(xlim = c(0, 100), ylim = c(0, 100)) +
+  theme_minimal()
+
+# How much of the spawning area is affected at 20% dominance?
+
+results %>%
+  filter(category == 6, threshold == 20) %>%
+  summarise(
+    statement = sprintf(
+      "At 20%% noise dominance at 110 dB, %.1f%% of category 6 is affected.",
+      percentage
+    )
+  ) %>%
+  pull(statement)
+
+results_all %>%
+  filter(threshold == 20) %>%
+  select(total_cells, affected_cells, percentage)
+```
+
+At 20% exceedance given an SPL, what is the percentage of affected area?
+
+```{r}
+
+# SPL_ShippingAndWind_allShips_Decade2_P90 
+
+plot(noise_aligned[[5]], col = hcl.colors(100, "YlOrRd"))
+
+results <- df %>%
+  filter(category %in% 0:6, !is.na(noise)) %>%
+  crossing(threshold = thresholds) %>%
+  group_by(category, threshold) %>%
+  summarise(
+    total_cells = n(),
+    affected_cells = sum(noise >= threshold),
+    percentage = 100 * affected_cells / total_cells,
+    .groups = "drop")
+
+results_all <- results %>%
+  group_by(threshold) %>%
+  summarise(
+    total_cells = sum(total_cells),
+    affected_cells = sum(affected_cells),
+    percentage = 100 * affected_cells / total_cells,
+    .groups = "drop")
+
+# Dominance at 110 dB vs % of species core areas affected
+ggplot(results, aes(x = threshold, y = percentage)) +
+  geom_smooth(
+    aes(colour = factor(category)),
+    method = "loess",
+    span = 0.2,
+    se = FALSE,
+    linewidth = 1
+  ) +
+  geom_smooth(
+    data = results_all,
+    aes(linetype = "All species core areas"),
+    method = "loess",
+    span = 0.2,
+    se = FALSE,
+    colour = "red",
+    linewidth = 1
+  ) +
+  geom_hline(
+    aes(yintercept = 20, linetype = "20%"),
+    colour = "grey50",
+    linewidth = 0.8
+  ) +
+  geom_vline(
+    aes(xintercept = 20, linetype = "20%"),
+    colour = "grey50",
+    linewidth = 0.8,
+    show.legend = FALSE
+  ) +
+  scale_colour_viridis_d() +
+  scale_linetype_manual(
+    values = c(
+      "All species core areas" = "dashed",
+      "20%" = "dotted"
+    ),
+    breaks = c("All species core areas", "20%")
+  ) +
+  guides(
+    linetype = guide_legend(
+      override.aes = list(colour = c("red", "grey50"))
+    )
+  ) +
+  labs(
+    x = "Noise dominance threshold at 110 dB (%)",
+    y = "Affected cells (%)",
+    colour = "Species core area\nclassification",
+    linetype = NULL
+  ) +
+  coord_cartesian(ylim = c(0, 100)) +
+  theme_minimal()
+
+# How much of the spawning area is affected at 20% dominance?
+
+results %>%
+  filter(category == 6, threshold == 20) %>%
+  summarise(
+    statement = sprintf(
+      "At 20%% noise dominance at 110 dB, %.1f%% of category 6 is affected.",
+      percentage
+    )
+  ) %>%
+  pull(statement)
+
+results_all %>%
+  filter(threshold == 20) %>%
+  select(total_cells, affected_cells, percentage)
 ```

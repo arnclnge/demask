@@ -16,7 +16,7 @@ params:
   species: "Sepia officinalis"
   temp_min: 7
   temp_max: 30
-  so_min: 0
+  so_min: 29
   so_max: .inf
   depth_min: 0
   depth_max: 200
@@ -67,15 +67,39 @@ source(here("scripts","mapping","download_environmental_layers.R"))
 q1_so_resampled <- project(q1_so, v, method = "bilinear")
 q1_thetao_resampled <- project(q1_thetao, v, method = "bilinear")
 q1_bottomT_resampled <- project(q1_bottomT, v, method = "bilinear")
+q1_bottomS_resampled <- project(q1_bottomS, v, method = "bilinear")
   
 q3_so_resampled <- project(q3_so, v, method = "bilinear")
 q3_thetao_resampled <- project(q3_thetao, v, method = "bilinear")
 q3_bottomT_resampled <- project(q3_bottomT, v, method = "bilinear")
+q3_bottomS_resampled <- project(q3_bottomS, v, method = "bilinear")
   
-bottom_sal_resampled <- project(bottom_sal, v, method = "bilinear")
+#bottom_sal_resampled <- project(bottom_sal, v, method = "bilinear")
 bathy_resampled <- project(bathy, v, method = "bilinear")
 
 ```
+
+```{r}
+# Plot environmental layers 
+
+par(mfrow = c(2, 2))
+
+plot(q1_so_resampled, main = "Q1 - Salinity")
+plot(q1_thetao_resampled, main = "Q1 - Temperature")
+plot(q1_bottomT_resampled, main = "Q1 - Bottom temperature")
+plot(q1_bottomS_resampled, main = "Q1 - Bottom salinity")
+
+plot(q3_so_resampled, main = "Q3 - Salinity")
+plot(q3_thetao_resampled, main = "Q3 - Temperature")
+plot(q3_bottomT_resampled, main = "Q3 - Bottom temperature")
+plot(q3_bottomS_resampled, main = "Q3 - Bottom salinity")
+
+#plot(bottom_sal_resampled, main = "Bottom salinity")
+plot(bathy_resampled, main = "Bathymetry")
+
+par(mfrow = c(1, 1))
+```
+
 
 ```{r}
 #EMODNET seabed raster 
@@ -127,19 +151,11 @@ terra::plot(thermal_mask_summer, col = c("brown", "yellow"))
 ```{r}
 so_min <- params$so_min
 so_max <- params$so_max
-q1_so_mask <- q1_so_resampled >= so_min & q1_so_resampled <= so_max
-q3_so_mask <- q3_so_resampled >= so_min & q3_so_resampled <= so_max
-terra::plot(q1_so_mask, main = "Within salinity range in winter", col = c("brown", "yellow"))
-terra::plot(q3_so_mask,main = "Within salinity range in summer", col = c("brown", "yellow"))
+q1_so_mask <- q1_bottomS_resampled >= so_min & q1_bottomS_resampled <= so_max
+q3_so_mask <- q3_bottomS_resampled >= so_min & q3_bottomS_resampled <= so_max
+terra::plot(q1_so_mask, main = "Within bottom salinity range in winter", col = c("brown", "yellow"))
+terra::plot(q3_so_mask,main = "Within bottom salinity range in summer", col = c("brown", "yellow"))
 ```
-```{r}
-#| output: false
-#Here need to implement bottomsal
-botsal_mask <- bottom_sal_resampled >= so_min & bottom_sal_resampled <= so_max
-terra::plot(botsal_mask, main = "within bottom salinity range", col = c("brown", "yellow"))
-```
-
-
 
 ```{r}
 bathy_mask <- bathy_resampled >= -params$depth_max & bathy_resampled <= -params$depth_min
@@ -231,6 +247,7 @@ plot(habitats_mask,
 plot(vect(st_union(study_area)), add = TRUE, border = "black", lwd = 2)
 
 ```
+Plotting amount of positive conditions during summer and winter 
 
 ```{r}
 rasters_winter <- c(habitats_mask, bathy_mask, bottomthermal_mask_winter, q1_so_mask)

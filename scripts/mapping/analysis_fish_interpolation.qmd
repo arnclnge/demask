@@ -33,7 +33,9 @@ library(here)
 library(gstat)
 library(patchwork)
 ```
+
 Parameters chosen for this run:
+
 ```{r}
 #Chosen parameters for this run
 print(paste("species:",params$species))
@@ -45,7 +47,6 @@ print(paste("idp_value:",params$idp_value))
 print(paste("max_distance:", params$max_distance))
 ```
 
-
 Loading the new study area shapefile
 
 ```{r}
@@ -56,7 +57,9 @@ r <- rast(x = terra::vect(study_area), resolution = 10000)
 v <- rasterize(study_area, r, field = runif(14400))
 plot(v)
 ```
+
 Loading the newly calculated data.
+
 ```{r}
 load(here("data",paste0("CPUE_km2_2015_2024_",params$group,".RData"))) #df depends on group
 catch_all<- df %>%
@@ -189,6 +192,3 @@ source(here("functions",
 combine_plots(species = params$species, save_path = here(paste0("outputs/png/weighted_raster/", params$species,"_",threshold,"_weighted_raster.png")))
 
 ```
-
-
-
